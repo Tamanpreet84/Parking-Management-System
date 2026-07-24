@@ -1,6 +1,5 @@
 {
   "version": 2,
-  "public": true,
   "rewrites": [
     { "source": "/api/status", "destination": "/api/status.js" },
     { "source": "/api/list", "destination": "/api/list.js" },
