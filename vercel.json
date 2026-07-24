@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "public": true,
+  "rewrites": [
+    { "source": "/api/status", "destination": "/api/status.js" },
+    { "source": "/api/list", "destination": "/api/list.js" },
+    { "source": "/api/park", "destination": "/api/park.js" },
+    { "source": "/api/exit", "destination": "/api/exit.js" },
+    { "source": "/api/search", "destination": "/api/search.js" }
+  ]
+}

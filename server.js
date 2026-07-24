@@ -1,24 +1,10 @@
 /*
   server.js
   ---------------------------------------------------
-  This file does NOT contain any parking logic.
-  It only does two simple jobs:
-
-    1. Serves the frontend files (HTML, CSS, JS) so you
-       can open the dashboard in your browser.
-
-    2. When the frontend calls an API like /api/park,
-       this file RUNS the compiled C++ program
-       (backend/parking) with the right arguments,
-       reads what it prints, and sends that back to
-       the frontend as JSON.
-
-  ALL parking decisions (which slot, fee calculation,
-  searching etc.) happen inside the C++ program.
-  This file is just a simple messenger between the
-  browser and the C++ program.
-
-  Only built-in Node.js modules are used (no npm install needed).
+  Local development server for ParkWise Parking Management System.
+  Serves frontend static files and routes API requests to either:
+  1. Compiled C++ backend binary (if available and executable), or
+  2. Pure JavaScript parking store fallback.
 */
 
 const http = require("http");
@@ -26,27 +12,32 @@ const { execFile } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 const url = require("url");
+const store = require("./api/_store");
 
-const PORT = 3000;
+const PORT = process.env.PORT || 3000;
 
 // Path to the compiled C++ program (differs on Windows vs Mac/Linux)
 const isWindows = process.platform === "win32";
-const PARKING_EXE = path.join(
-  __dirname,
-  "backend",
-  isWindows ? "parking.exe" : "parking"
-);
+const binaryName = isWindows ? "parking.exe" : "parking";
 
-// Folder that contains our frontend files
-const FRONTEND_DIR = path.join(__dirname, "frontend");
+let PARKING_EXE = path.join(__dirname, binaryName);
+if (!fs.existsSync(PARKING_EXE)) {
+  PARKING_EXE = path.join(__dirname, "backend", binaryName);
+}
 
-// ---------------------------------------------------------
-// Helper: runs the C++ program with given arguments and
-// returns its printed output (as a Promise)
-// ---------------------------------------------------------
+// Folder that contains frontend files
+let FRONTEND_DIR = __dirname;
+if (fs.existsSync(path.join(__dirname, "frontend", "index.html"))) {
+  FRONTEND_DIR = path.join(__dirname, "frontend");
+}
+
 function runParkingProgram(args) {
   return new Promise((resolve, reject) => {
-    execFile(PARKING_EXE, args, { cwd: path.join(__dirname, "backend") }, (error, stdout, stderr) => {
+    if (!fs.existsSync(PARKING_EXE)) {
+      return reject(new Error("Binary not found"));
+    }
+    const exeDir = path.dirname(PARKING_EXE);
+    execFile(PARKING_EXE, args, { cwd: exeDir }, (error, stdout, stderr) => {
       if (error) {
         reject(stderr || error.message);
         return;
@@ -56,10 +47,6 @@ function runParkingProgram(args) {
   });
 }
 
-// ---------------------------------------------------------
-// Helper: converts the simple "KEY=VALUE;KEY=VALUE" text
-// that the C++ program prints into a normal JS object
-// ---------------------------------------------------------
 function parseSimpleFormat(line) {
   const result = {};
   const parts = line.split(";");
@@ -70,7 +57,6 @@ function parseSimpleFormat(line) {
   return result;
 }
 
-// Converts the list output ("SLOT=1,VEHICLE=..|SLOT=2,VEHICLE=..") into an array
 function parseListFormat(line) {
   if (!line) return [];
   const entries = line.split("|").filter((e) => e.length > 0);
@@ -84,9 +70,6 @@ function parseListFormat(line) {
   });
 }
 
-// ---------------------------------------------------------
-// Helper: sends a JSON response
-// ---------------------------------------------------------
 function sendJSON(res, statusCode, dataObj) {
   res.writeHead(statusCode, {
     "Content-Type": "application/json",
@@ -95,9 +78,6 @@ function sendJSON(res, statusCode, dataObj) {
   res.end(JSON.stringify(dataObj));
 }
 
-// ---------------------------------------------------------
-// Helper: serves static frontend files (html/css/js)
-// ---------------------------------------------------------
 function serveStaticFile(req, res) {
   let reqPath = req.url === "/" ? "/index.html" : req.url;
   const filePath = path.join(FRONTEND_DIR, reqPath);
@@ -107,6 +87,9 @@ function serveStaticFile(req, res) {
     ".html": "text/html",
     ".css": "text/css",
     ".js": "application/javascript",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".ico": "image/x-icon",
   };
 
   fs.readFile(filePath, (err, content) => {
@@ -120,61 +103,75 @@ function serveStaticFile(req, res) {
   });
 }
 
-// ---------------------------------------------------------
-// Main server: routes each request
-// ---------------------------------------------------------
 const server = http.createServer(async (req, res) => {
   const parsedUrl = url.parse(req.url, true);
   const pathname = parsedUrl.pathname;
 
   try {
-    // GET /api/status -> total, available, occupied slots
+    // GET /api/status
     if (pathname === "/api/status" && req.method === "GET") {
-      const output = await runParkingProgram(["status"]);
-      sendJSON(res, 200, parseSimpleFormat(output));
-      return;
+      try {
+        const output = await runParkingProgram(["status"]);
+        return sendJSON(res, 200, parseSimpleFormat(output));
+      } catch (e) {
+        return sendJSON(res, 200, store.getStatus());
+      }
     }
 
-    // GET /api/list -> all parked vehicles
+    // GET /api/list
     if (pathname === "/api/list" && req.method === "GET") {
-      const output = await runParkingProgram(["list"]);
-      sendJSON(res, 200, { vehicles: parseListFormat(output) });
-      return;
+      try {
+        const output = await runParkingProgram(["list"]);
+        return sendJSON(res, 200, { vehicles: parseListFormat(output) });
+      } catch (e) {
+        return sendJSON(res, 200, store.getList());
+      }
     }
 
     // GET /api/search?vehicleNumber=XYZ
     if (pathname === "/api/search" && req.method === "GET") {
       const vehicleNumber = parsedUrl.query.vehicleNumber || "";
-      const output = await runParkingProgram(["search", vehicleNumber]);
-      sendJSON(res, 200, parseSimpleFormat(output));
-      return;
+      try {
+        const output = await runParkingProgram(["search", vehicleNumber]);
+        return sendJSON(res, 200, parseSimpleFormat(output));
+      } catch (e) {
+        return sendJSON(res, 200, store.searchVehicle(vehicleNumber));
+      }
     }
 
-    // POST /api/park  body: { vehicleNumber, vehicleType }
+    // POST /api/park
     if (pathname === "/api/park" && req.method === "POST") {
       let body = "";
       req.on("data", (chunk) => (body += chunk));
       req.on("end", async () => {
         const data = JSON.parse(body || "{}");
-        const output = await runParkingProgram(["park", data.vehicleNumber, data.vehicleType]);
-        sendJSON(res, 200, parseSimpleFormat(output));
+        try {
+          const output = await runParkingProgram(["park", data.vehicleNumber, data.vehicleType]);
+          return sendJSON(res, 200, parseSimpleFormat(output));
+        } catch (e) {
+          return sendJSON(res, 200, store.parkVehicle(data.vehicleNumber, data.vehicleType));
+        }
       });
       return;
     }
 
-    // POST /api/exit  body: { vehicleNumber }
+    // POST /api/exit
     if (pathname === "/api/exit" && req.method === "POST") {
       let body = "";
       req.on("data", (chunk) => (body += chunk));
       req.on("end", async () => {
         const data = JSON.parse(body || "{}");
-        const output = await runParkingProgram(["exit", data.vehicleNumber]);
-        sendJSON(res, 200, parseSimpleFormat(output));
+        try {
+          const output = await runParkingProgram(["exit", data.vehicleNumber]);
+          return sendJSON(res, 200, parseSimpleFormat(output));
+        } catch (e) {
+          return sendJSON(res, 200, store.exitVehicle(data.vehicleNumber));
+        }
       });
       return;
     }
 
-    // Anything else -> serve frontend files
+    // Static files
     serveStaticFile(req, res);
   } catch (err) {
     sendJSON(res, 500, { FAIL: "SERVER_ERROR", MESSAGE: String(err) });
@@ -183,7 +180,7 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, () => {
   console.log("=================================================");
-  console.log(" Parking Lot Management System is running!");
-  console.log(" Open this in your browser: http://localhost:" + PORT);
+  console.log(" ParkWise Server is running!");
+  console.log(" Open in browser: http://localhost:" + PORT);
   console.log("=================================================");
 });

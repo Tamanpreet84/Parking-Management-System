@@ -1,0 +1,19 @@
+{
+  "name": "parking-management-system",
+  "version": "1.0.0",
+  "description": "Parking Lot Management System deployable on Vercel and local Node.js",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "keywords": [
+    "parking",
+    "management",
+    "vercel",
+    "javascript",
+    "node"
+  ],
+  "author": "Tamanpreet",
+  "license": "MIT"
+}
