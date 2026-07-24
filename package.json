@@ -2,10 +2,11 @@
   "name": "parking-management-system",
   "version": "1.0.0",
   "description": "Parking Lot Management System deployable on Vercel and local Node.js",
-  "main": "server.js",
+  "main": "local-server.js",
   "scripts": {
-    "start": "node server.js",
-    "dev": "node server.js"
+    "start": "node local-server.js",
+    "dev": "node local-server.js",
+    "build": "echo 'Static build ready'"
   },
   "keywords": [
     "parking",
