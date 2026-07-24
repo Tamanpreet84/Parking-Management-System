@@ -1,5 +1,5 @@
 /*
-  server.js
+  local-server.js
   ---------------------------------------------------
   Local development server for ParkWise Parking Management System.
   Serves frontend static files and routes API requests to either:
@@ -27,7 +27,9 @@ if (!fs.existsSync(PARKING_EXE)) {
 
 // Folder that contains frontend files
 let FRONTEND_DIR = __dirname;
-if (fs.existsSync(path.join(__dirname, "frontend", "index.html"))) {
+if (fs.existsSync(path.join(__dirname, "public", "index.html"))) {
+  FRONTEND_DIR = path.join(__dirname, "public");
+} else if (fs.existsSync(path.join(__dirname, "frontend", "index.html"))) {
   FRONTEND_DIR = path.join(__dirname, "frontend");
 }
 
